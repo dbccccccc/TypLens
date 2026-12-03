@@ -31,7 +31,7 @@ const server = createServer(async (request, response) => {
   };
   const reject = (status, message) => {
     response.writeHead(status, { ...headers, "Content-Type": "text/plain; charset=utf-8" });
-    response.end(message);
+    response.end(request.method === "HEAD" ? undefined : message);
   };
   if (!["GET", "HEAD"].includes(request.method)) return reject(405, "Only GET and HEAD are supported.");
   try {

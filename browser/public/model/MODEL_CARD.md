@@ -1,6 +1,6 @@
 # Model Card — TypLens V2-Pro
 
-For a runnable local browser application, see [browser/README.md](browser/README.md).
+For a runnable local browser application, see [browser/README.md](https://github.com/dbccccccc/TypLens/blob/main/browser/README.md).
 The public repository contains inference code, model specifications, and license
 notices only; training scripts and datasets are not redistributed.
 

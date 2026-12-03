@@ -1,6 +1,6 @@
 # TypLens V2-Pro inference contract
 
-A runnable reference implementation is available in [browser/](browser/README.md).
+A runnable reference implementation is available in [browser/](https://github.com/dbccccccc/TypLens/blob/main/browser/README.md).
 It implements the exact preprocessing, 2D position embedding interpolation,
 cached ONNX decoding, and conservative syntax checks described below without
 including training code or datasets.

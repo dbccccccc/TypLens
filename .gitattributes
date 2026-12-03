@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.png -text
 *.onnx -text
+*.f32 -text
 *.safetensors -text
 *.zip -text
 *.wasm -text
