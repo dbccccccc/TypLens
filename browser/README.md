@@ -1,123 +1,96 @@
-# TypLens V1.1 browser inference example
+# TypLens V2-Pro browser inference example
 
-Recognize one printed formula image and edit or copy its Typst math source.
-The full FP32 and compact INT8 models run entirely in a browser worker. Image
-decoding, grayscale preprocessing and recognition stay on your device. No account,
-API key, Python, GPU server or training code is needed.
-
-## Ready-to-run ZIP
-
-Download [typlens-v1.1-browser.zip](https://github.com/dbccccccc/TypLens/releases/download/TypLens-V1.1/typlens-v1.1-browser.zip)
-and extract it. Install **Node.js 22.13 or newer**, then open a terminal in the
-extracted folder containing `serve.mjs` and run:
-
-```sh
-node serve.mjs
-```
-
-Open **http://127.0.0.1:4173/**. Both model variants and the runtime are included;
-no npm installation, model download or Hugging Face login is needed for this ZIP.
-Do not open index.html by double-clicking it: workers and model loading require
-an HTTP server. If port 4173 is busy, use `node serve.mjs --port 4174`.
+Recognize printed single-line and multi-line formula images and edit or copy
+their native Typst math source. TypLens V2-Pro runs entirely inside a browser
+worker using **NaFlex aspect-preserving grayscale preprocessing** and 2-graph
+KV-cached ONNX inference. Image decoding, preprocessing, vision encoding, and
+autoregressive decoding stay on your device — no API key, account, upload, or
+server-side inference is needed.
 
 ## Run from source
 
-With Node.js 22.13 or newer installed:
+With **Node.js 22.13 or newer** installed:
 
 ```sh
-git clone https://github.com/dbccccccc/TypLens.git
-cd TypLens/browser
+cd browser
 npm ci
 npm start
 ```
 
-First start installs the runtime assets from the npm dependency and downloads
-both public model variants from the pinned Hugging Face revision. About **150.3 MB**
-of weights and token bytes are downloaded. Later starts check and reuse the files.
-`npm run setup` prepares them without starting the page; `node serve.mjs` starts
-the page without running setup again. Keep package-lock.json for reproducible
-dependency installation.
+Open **http://127.0.0.1:4173/**. Do not open `index.html` by double-clicking it:
+workers and model loading require an HTTP server. If port 4173 is busy, run:
 
-The model is pinned to revision
-`f98216362a14a3b218f228ed7c007d31825d0ab1` of `dbcccc/TypLens`, with expected
-SHA-256 hashes in model-source.json. No training or conversion is performed.
+```sh
+node serve.mjs --port 4174
+```
+
+`npm run setup` copies the pinned `onnxruntime-web` **1.22.0** runtime files
+into `public/ort/` and verifies (or copies/downloads) the V2-Pro model assets
+against their SHA-256 digests in `model-source.json`. Use `npm run setup -- --all`
+to include the optional Full FP32 reference graph.
+
+## Model variants
+
+| Variant | Size | Runtime | Recommended use |
+| --- | ---: | --- | --- |
+| **Compact INT4 (`int4`)** *(auto-default with WebGPU)* | ~84.9 MB | WebGPU (auto-fallback to WASM) | Lightest download, GPU-accelerated encoding, closest to FP32 on hard long formulas |
+| **Balanced INT8 (`q8`)** *(auto-default without WebGPU)* | ~130.7 MB | WASM (4 threads) | Fastest pure-CPU browser inference (~940 ms on typical formulas) |
+| **Full FP32 (`fp32`)** *(optional)* | ~486.8 MB | WASM | Unquantized reference weights |
+
+All variants share the same **121.5M-parameter** V2-Pro checkpoint
+(SigLIP 2 NaFlex 1-channel grayscale vision encoder + 8-layer RoPE/GQA/SwiGLU
+decoder, 4,096 math-aware byte-level BPE vocabulary; **99.33%** Typst compile
+rate and **96.99%** mean visual CDM F1 on the 450-formula zero-leakage test
+suite).
 
 ## Use the page
 
-1. Wait for the model to load, then choose, drop or paste a PNG, JPEG or WebP formula.
-2. Click **Recognize formula**. Switch between **Full precision** (117.2 MB) and
-   **Compact** (33.1 MB) to compare outputs; the selected image is preserved.
-3. Edit or copy the output. The text is the content of a Typst math expression;
-   surround it with `$` delimiters when appropriate.
+1. Wait for the model to load, then choose, drop, or paste (`Ctrl+V`) a PNG,
+   JPEG, or WebP formula screenshot — or click **Use example** to cycle through
+   the included project-authored examples (multi-line ELBO derivation, piecewise
+   `cases(...)`, and simple `x + y`).
+2. Click **Recognize formula**. Switch between **Balanced INT8**, **Compact
+   INT4**, and **Full FP32** at any time; your selected image is preserved.
+3. Edit or copy the generated Typst math expression and place it inside `$ ... $`
+   delimiters in Typst.
 
-Available text remains visible and copyable if generation stops early or the
-formula checks fail. The warning remains visible too. The lightweight checks
-do not compile Typst or establish mathematical correctness. This example does
-not render or execute generated Typst code.
-
-Preprocessing uses the exact V1.1 contract: white alpha composition, one luminance
-channel, background polarity normalization, the ink bounding box with a 2% margin,
-Pillow-compatible bicubic resize and float32 normalization. Input shape is
-`[1, 1, 384, 384]`. Keep **Normalize formula margins** enabled for the trained
-default. See INFERENCE.md for the full tensor and token contract.
-
-The included **Use example** image is the project-authored expression `x + y`,
-not a training-data sample. Recognition may still make errors, particularly on
-accents, indices, similar symbols and complex layouts. This is a formula model,
-not a full-document converter.
+Preprocessing follows the exact `v2-gray-naflex-1024` contract: white alpha
+composition, single-channel integer luminance, perimeter-median polarity
+normalization (dark-mode inversion), ink bounding-box crop with 2% margin,
+aspect-preserving NaFlex patch grid planning (`patch_size=16`, up to 1,024
+patches), Pillow-compatible bicubic resizing, and float32 normalization.
 
 ## Files for application integration
 
 | File | Purpose |
-|---|---|
-| native-preprocess.js, preprocess.js | Grayscale content normalization and deterministic bicubic resize |
-| native-inference.js | Encoder and cached autoregressive decoder, greedy generation |
-| native-text.js | Decode token bytes without LaTeX conversion |
-| native-worker.js, native-client.js | Model loading and inference outside the UI thread |
-| app.js, index.html, styles.css | Upload, model selection, editable output and progress |
-| setup.mjs, model-source.json | Download pinned weights and prepare ONNX Runtime Web |
-| serve.mjs | Local static server with WASM isolation headers |
+| --- | --- |
+| `native-preprocess.js`, `preprocess.js` | `v2-gray-naflex-1024` aspect-preserving grayscale patchification & Pillow-compatible bicubic resize |
+| `native-inference.js` | 2D antialiased bilinear position interpolation, 2-graph KV-cache encoder/decoder, WebGPU + WASM fallback |
+| `native-text.js` | Byte-level Typst token decoding without LaTeX conversion |
+| `formula-syntax.js`, `visual-policy.js` | Lexical protection, conservative Typst syntax repair, and non-executable safety checks |
+| `native-worker.js`, `native-client.js` | SHA-256 verified asset loading and off-main-thread inference |
+| `app.js`, `index.html`, `styles.css` | Upload, NaFlex preview, variant switcher, editable output, and timing readouts |
+| `setup.mjs`, `model-source.json` | Prepare ONNX Runtime Web and verify/stage model files |
+| `serve.mjs` | Local static server with COOP/COEP headers for multi-threaded WASM |
 
-The source example installs `onnxruntime-web` **1.22.0**. Runtime files are served
-locally from public/ort; no external CDN is contacted by the page. The local
-server binds only to 127.0.0.1 and accepts GET/HEAD, with no image-upload endpoint.
-WASM uses up to four threads when cross-origin isolation is available, otherwise
-one. Desktop Chromium/Edge is the tested target; mobile and WebGPU are not claimed.
+## Tests
 
-For another static host, serve the client files in this folder plus the contents
-of public/ at the same URL base. Preserve model/, ort/ and example/ paths and use
-HTTPS or localhost. Set `Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp` to enable multiple WASM threads.
-Serving without these headers uses one thread. Browser runtimes and models are
-large; do not commit them to ordinary Git history.
+Run all preprocessing, position-interpolation, decoding, syntax-repair, policy,
+and manifest integrity tests with:
 
-The supplied Node server is for local use. Static hosting does not need the Node
-server, setup scripts or node_modules after model/runtime assets are prepared.
-
-## Manual/offline setup
-
-If Hugging Face is unreachable, use the ready-to-run ZIP. Alternatively, copy
-the matching V1.1 model files into:
-
-```text
-public/model/fp32/encoder.onnx
-public/model/fp32/decoder.onnx
-public/model/q8/encoder.onnx
-public/model/q8/decoder.onnx
-public/model/token-bytes.json
+```sh
+npm test
 ```
 
-Hugging Face calls the compact directory `onnx/int8`; this example calls it `q8`.
-Keep the supplied deployment.json. Run `npm ci` and `npm run setup` to copy the
-runtime from the installed dependency and verify the model files. A failed
-download is not installed as a completed model; retry `npm run setup` to recover.
+## Static hosting & privacy
 
-Run the existing preprocessing/decoding regression tests with `npm test`.
+Serve the client files in this directory plus the contents of `public/` at the
+same URL base (`model/`, `ort/`, `example/`). Set
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` over HTTPS or localhost to enable
+multi-threaded WASM.
 
 ## License
 
-Project inference code and the project-authored example image: MIT. Model terms
-and upstream notices are retained in LICENSE, NOTICE.md and licenses/.
-The ready-to-run ZIP includes ONNX Runtime Web and its MIT/third-party notices.
-The Pillow-compatible resampler retains the Pillow/PIL MIT-CMU notice. No
-training implementation, optimizer state or training dataset is included.
+Project inference code and project-authored example images: MIT. Model terms
+and upstream notices are retained in `LICENSE`, `NOTICE.md`, and `licenses/`.

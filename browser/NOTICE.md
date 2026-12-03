@@ -2,64 +2,51 @@
 
 ## Released weights and metadata
 
-TypLens V1.1 is a fine-tuned derivative of Pix2Text-MFR-1.5, not the original
-random-initialized IBEM-im2typst Phase10 model. The FP32 and INT8 exports are
-variants of the same fine-tuned checkpoint. Copyright (c) 2026 dbcccc.
+TypLens V2-Pro combines a fine-tuned single-channel grayscale vision encoder
+derived from Google **SigLIP 2 NaFlex** (`google/siglip2-base-patch16-naflex`)
+with an original 8-layer RoPE/GQA/SwiGLU Typst decoder and 4,096-token
+math-aware byte-level vocabulary. The FP32, INT8, and INT4 ONNX exports are
+variants of the same checkpoint. Copyright (c) 2026 dbcccc.
 
-The project contributions to these weights and metadata are licensed under the
-MIT License, to the extent the contributors hold applicable licensable rights.
-Upstream rights and notices are retained. Keep LICENSE, this notice, and the
-licenses directory with redistributed model files. The MIT grant does not
-require publication of training code. No training source is included.
+Project-authored contributions to the model architecture, decoder weights,
+tokenizer, inference pipeline, and browser interface are licensed under the
+**MIT License** ([LICENSE](LICENSE)). Upstream rights and notices are retained.
+Keep `LICENSE`, this `NOTICE.md`, and the `licenses/` directory with
+redistributed files. No training source code or training datasets are included.
 
-## Pretrained parameters
+## Pretrained vision encoder attribution
 
-- Pix2Text-MFR-1.5 by BreezeDeus: [model card](https://huggingface.co/breezedeus/pix2text-mfr-1.5),
-  [pinned source revision](https://huggingface.co/breezedeus/pix2text-mfr-1.5/tree/1cef9f0bdcd6a4c63df7de1311fb0894593340cc).
-  The pinned model metadata declares MIT. The associated project's notice is
-  Copyright (c) 2022 BreezeDeus; retained in licenses/PIX2TEXT-MIT.txt.
-  [Upstream license](https://github.com/breezedeus/Pix2Text/blob/main/LICENSE).
-- The upstream model card attributes its initialization and architecture to
-  Microsoft's TrOCR. The corresponding Microsoft MIT notice is retained in
-  licenses/TROCR-MIT.txt.
-  [TrOCR project](https://github.com/microsoft/unilm/tree/master/trocr),
-  [license](https://github.com/microsoft/unilm/blob/master/LICENSE).
-
-Changes include native Typst output targets and vocabulary, a single-channel
-grayscale image projection, matched content-box preprocessing, retraining from
-the upstream-derived initializer, screenshot augmentation, a cached ONNX decoder
-export, and an optional dynamic INT8 weight export. V1.1 is the final 33,544-step
-checkpoint; it was not initialized from the released V1 checkpoint.
+- **SigLIP 2 (`google/siglip2-base-patch16-naflex`)** by Google LLC:
+  [model card](https://huggingface.co/google/siglip2-base-patch16-naflex),
+  licensed under the **Apache License, Version 2.0**
+  (full text retained in `licenses/SIGLIP2-APACHE-2.0.txt`).
+- Modifications include analytical 3-channel-to-1-channel grayscale projection
+  folding, joint fine-tuning with a custom Typst decoder under the
+  `v2-gray-naflex-1024` preprocessing contract, and custom 2-graph KV-cache
+  ONNX export (FP32, dynamic INT8, and 4-bit `MatMulNBits`).
 
 ## Training-data attribution (datasets are not redistributed)
 
-- **IBEM**, Dan Anitei, Joan Andreu Sanchez, and Jose Miguel Benedi:
-  [Zenodo record 7963703](https://zenodo.org/records/7963703),
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Formula crops and annotations were used to derive native Typst supervision.
-- **UniMER Dataset**, Bin Wang, Zhuangcheng Gu, Chao Xu, Bo Zhang, Botian Shi,
-  and Conghui He: [dataset card](https://huggingface.co/datasets/wanderkid/UniMER_Dataset),
-  source revision 2343ddd963290469da36ca83e3a56c66e068add9.
-  The dataset card declares Apache-2.0 and identifies component sources including
-  Pix2tex, arXiv, CROHME and HME100K. It also gives a separate copyright-related
-  download instruction for HME100K. The selected training images were not all
-  traced to component-level rights. This release does not represent that every
-  component image has a uniform license or provide a separate commercial-rights
-  clearance for those source materials.
+- **OleehyO/latex-formulas (`cleaned_formulas`)**:
+  [Hugging Face dataset](https://huggingface.co/datasets/OleehyO/latex-formulas).
+- **linxy/LaTeX_OCR (`full` printed split only)**:
+  [Hugging Face dataset](https://huggingface.co/datasets/linxy/LaTeX_OCR).
+- **Project-authored synthetic Typst corpus**:
+  260,000 original Typst formulas rendered with Typst 0.15.
 
-No dataset images, original annotations, or source PDFs are included. The model
-license does not relicense those materials. The model archives omit runtime libraries. This browser example installs
-ONNX Runtime Web 1.22.0 from npm; its ready-to-run ZIP includes the JavaScript/WASM
-runtime with its Microsoft MIT license and complete third-party notices.
-Typst and MiTeX are not bundled.
+No dataset images, upstream annotations, or source PDFs are redistributed.
 
+## Browser runtime, inference source, and resampling
 
-## Browser inference source and resampling
-
-The browser interface, preprocessing and inference code are released under
-the project MIT license. They contain no training implementation.
-The included x + y image is a project-authored example under MIT.
-
-The bicubic resampler follows Pillow 12.2.0 Resample.c to match the model
-preprocessing. Pillow/PIL copyright and MIT-CMU terms are retained in
-licenses/PILLOW-LICENSE.txt. Pillow itself is not bundled.
+- The browser interface, NaFlex preprocessing, 2D position interpolation,
+  syntax repair, and project-authored example images (`formula.png`,
+  `example-cases.png`, `example-multiline.png`) are released under the project
+  **MIT License**.
+- This browser example installs **ONNX Runtime Web 1.22.0** from npm; the
+  ready-to-run ZIP bundles its JavaScript/WASM runtime together with its
+  Microsoft MIT license (`licenses/ONNXRUNTIME-MIT.txt`) and complete
+  third-party notices (`licenses/ONNXRUNTIME-THIRD-PARTY-NOTICES.txt`).
+- The deterministic uint8 bicubic resampler in `preprocess.js` follows Pillow
+  12.2.0 `Resample.c` to match training preprocessing bit-for-bit. Pillow/PIL
+  copyright and MIT-CMU terms are retained in `licenses/PILLOW-LICENSE.txt`.
+  Pillow itself is not bundled.

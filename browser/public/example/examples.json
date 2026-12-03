@@ -1,0 +1,29 @@
+{
+  "schema_version": "local-browser-examples-v2",
+  "examples": [
+    {
+      "id": "simple",
+      "label": "Simple (x + y)",
+      "image_url": "./formula.png",
+      "expected_typst": "x + y",
+      "provenance": "Project-authored formula rendered with Typst; MIT licensed",
+      "license": "MIT"
+    },
+    {
+      "id": "cases",
+      "label": "Piecewise cases",
+      "image_url": "./example-cases.png",
+      "expected_typst": "f(x) = cases(x^2 + 1 &\"if\" x >= 0, -sin(x) &\"if\" x < 0)",
+      "provenance": "Project-authored formula rendered with Typst 0.15; MIT licensed",
+      "license": "MIT"
+    },
+    {
+      "id": "multiline",
+      "label": "Multi-line ELBO",
+      "image_url": "./example-multiline.png",
+      "expected_typst": "cal(L)(theta) & = EE_(x tilde.op p_\"data\") [log p_theta (x)] - beta D_\"KL\" (q_phi (z | x) || p(z)) \\\n& >= sum_(i = 1)^N (log p_theta (x_i | z_i) - frac(beta, 2) norm(mu_i)_2^2)",
+      "provenance": "Project-authored formula rendered with Typst 0.15; MIT licensed",
+      "license": "MIT"
+    }
+  ]
+}

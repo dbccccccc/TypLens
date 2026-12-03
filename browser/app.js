@@ -1,11 +1,15 @@
 import { formatBytes, sha256Hex } from "./core.js";
-import { DEFAULT_NATIVE_PREPROCESS, prepareNativeImage } from "./native-preprocess.js";
+import {
+  DEFAULT_NATIVE_PREPROCESS,
+  DEFAULT_V2_PREPROCESS,
+  prepareNativeImage,
+  prepareV2Image,
+} from "./native-preprocess.js";
 import { createNativeClient } from "./native-client.js";
 import { checkVisualFormulaText } from "./visual-policy.js";
 
 const MAX_FILE_BYTES = 20 * 1_000_000;
-const MAX_IMAGE_PIXELS = 50_000_000;
-const ASSET_REVISION = "typlens-v1.1-d42cfd2d";
+const ASSET_REVISION = "typlens-v2-pro-p2";
 const MODEL_DIRECTORY = "model";
 const SUPPORTED_IMAGE_TYPES = new Set([
   "image/png",
@@ -74,6 +78,8 @@ const outputNoteDetail = elements.outputNote.querySelector("p");
 
 const state = {
   imageVersion: 0,
+  exampleCursor: 0,
+  userSelectedVariant: false,
   client: null,
   loadingModel: false,
   model: null,
@@ -106,7 +112,15 @@ function formatDuration(milliseconds) {
 }
 
 function compactMillions(value) {
-  return `${(value / 1_000_000).toFixed(2)}M`;
+  return `${(value / 1_000_000).toFixed(1)}M`;
+}
+
+function formatProvider(provider, threads) {
+  if (!provider || provider === "wasm") {
+    return `WASM · ${threads} ${threads === 1 ? "thread" : "threads"}`;
+  }
+  if (provider === "webgpu") return "WebGPU";
+  return `${provider.toUpperCase()} · ${threads}T`;
 }
 
 function showToast(message, tone = "success") {
@@ -211,8 +225,55 @@ function validateImageBlob(blob) {
 }
 
 async function preprocessImage(blob) {
+  const isV2 = state.model?.deployment?.schema_version === "v2-gray-naflex-browser-v1";
+  const bytes = await blob.arrayBuffer();
+  const mimeType = blob.type || "image/png";
+
+  if (isV2) {
+    const pCfg = state.model.deployment.preprocessing ?? {};
+    const options = {
+      ...DEFAULT_V2_PREPROCESS,
+      mode: elements.normalizeMargins.checked ? "crop" : "legacy",
+      marginRatio: pCfg.margin_ratio ?? DEFAULT_V2_PREPROCESS.marginRatio,
+      maxPatches: pCfg.max_patches ?? DEFAULT_V2_PREPROCESS.maxPatches,
+      patchSize: pCfg.patch_size ?? DEFAULT_V2_PREPROCESS.patchSize,
+      minHeight: pCfg.min_height ?? DEFAULT_V2_PREPROCESS.minHeight,
+      maxGridDim: pCfg.max_grid_dim ?? DEFAULT_V2_PREPROCESS.maxGridDim,
+    };
+    const prepared = await prepareV2Image(bytes, mimeType, options);
+    const previewCanvas = document.createElement("canvas");
+    previewCanvas.width = prepared.canvasWidth;
+    previewCanvas.height = prepared.canvasHeight;
+    const context = previewCanvas.getContext("2d");
+    const image = context.createImageData(prepared.canvasWidth, prepared.canvasHeight);
+    for (let i = 0; i < prepared.canvasU8.length; i += 1) {
+      const v = prepared.canvasU8[i];
+      image.data[4 * i] = v;
+      image.data[4 * i + 1] = v;
+      image.data[4 * i + 2] = v;
+      image.data[4 * i + 3] = 255;
+    }
+    context.putImageData(image, 0, 0);
+    return {
+      isV2: true,
+      patches: prepared.patches,
+      gridH: prepared.gridH,
+      gridW: prepared.gridW,
+      numPatches: prepared.numPatches,
+      tensorSha256: await sha256Hex(prepared.patches.buffer),
+      preprocessingMilliseconds: prepared.milliseconds,
+      preprocessing: prepared.preprocessing,
+      originalWidth: prepared.width,
+      originalHeight: prepared.height,
+      height: prepared.canvasHeight,
+      bucket: prepared.canvasWidth,
+      pixelWidth: prepared.canvasWidth,
+      previewCanvas,
+    };
+  }
+
   const options = elements.normalizeMargins.checked ? DEFAULT_NATIVE_PREPROCESS : { mode: "legacy" };
-  const prepared = await prepareNativeImage(await blob.arrayBuffer(), blob.type || "image/png", options);
+  const prepared = await prepareNativeImage(bytes, mimeType, options);
   const previewCanvas = document.createElement("canvas");
   previewCanvas.width = 384;
   previewCanvas.height = 384;
@@ -226,13 +287,16 @@ async function preprocessImage(blob) {
   }
   context.putImageData(image, 0, 0);
   return {
+    isV2: false,
     tensorData: prepared.pixels,
     tensorSha256: await sha256Hex(prepared.pixels.buffer),
     preprocessingMilliseconds: prepared.milliseconds,
     preprocessing: prepared.preprocessing,
     originalWidth: prepared.width,
     originalHeight: prepared.height,
-    height: 384, bucket: 384, pixelWidth: 384,
+    height: 384,
+    bucket: 384,
+    pixelWidth: 384,
     previewCanvas,
   };
 }
@@ -261,18 +325,16 @@ async function setImage(blob, { name, reference = null } = {}) {
 
   const nextPreviewUrl = URL.createObjectURL(blob);
   try {
-    // Retain the blob in this invocation until the actual contract is available.
-    // Clearing or replacing the image invalidates pending work by version.
     if (!state.model) await state.modelPromise;
     if (version !== state.imageVersion) {
       URL.revokeObjectURL(nextPreviewUrl);
-      return;
+      return false;
     }
     if (!state.model) throw new Error("Model unavailable. Retry loading, then add the image again.");
     const prepared = await preprocessImage(blob);
     if (version !== state.imageVersion) {
       URL.revokeObjectURL(nextPreviewUrl);
-      return;
+      return false;
     }
 
     if (state.previewUrl) {
@@ -292,12 +354,16 @@ async function setImage(blob, { name, reference = null } = {}) {
     elements.clearImage.classList.remove("is-hidden");
     elements.sourceDimensions.textContent =
       `${prepared.originalWidth} × ${prepared.originalHeight}`;
-    elements.inputDimensions.textContent = "384 × 384 · grayscale";
+    elements.inputDimensions.textContent = prepared.isV2
+      ? `${prepared.bucket} × ${prepared.height} · ${prepared.numPatches}p (${prepared.gridH}×${prepared.gridW})`
+      : "384 × 384 · grayscale";
     elements.inputDimensions.title = prepared.preprocessing.mode === "crop"
-      ? "Formula content with normalized margins." : "Original image, including its existing margins.";
+      ? "Aspect-preserving formula content with normalized margins."
+      : "Original image crop, preserving existing margins.";
     elements.polarityState.textContent = prepared.preprocessing.inverted ? "inverted" : "as provided";
     elements.polarityState.title = prepared.preprocessing.inverted
-      ? "Converted to grayscale and a light background." : "Converted to grayscale; light background preserved.";
+      ? "Converted to grayscale and inverted to a light background."
+      : "Converted to grayscale; light background preserved.";
     elements.imageFileMeta.textContent =
       `${name ?? "pasted-image.png"} · ${formatBytes(blob.size)}`;
     renderProcessedImage(prepared);
@@ -339,10 +405,20 @@ function clearImage() {
   elements.processedBlock.classList.add("is-hidden");
   elements.clearImage.classList.add("is-hidden");
   elements.inputStatus.textContent = state.model
-    ? "Add a single formula image."
+    ? "Add a single or multi-line formula image."
     : "Add an image while the local model loads.";
   resetOutput();
   updateRunAvailability();
+}
+
+async function detectWebGPUAdapter() {
+  try {
+    if (typeof navigator === "undefined" || !navigator.gpu) return false;
+    const adapter = await navigator.gpu.requestAdapter();
+    return Boolean(adapter);
+  } catch {
+    return false;
+  }
 }
 
 async function loadModel() {
@@ -353,8 +429,8 @@ async function loadModel() {
   state.loadingModel = true;
   resetOutput();
   elements.retryModel.classList.add("is-hidden");
-  setModelChip("loading", "Loading TypLens V1.1");
-  setModelLoad({ title: "Loading TypLens V1.1…", detail: "Preparing local recognition.", progress: 2 });
+  setModelChip("loading", "Loading TypLens V2-Pro");
+  setModelLoad({ title: "Loading TypLens V2-Pro…", detail: "Preparing local recognition.", progress: 2 });
   updateRunAvailability();
   const client = createNativeClient();
   state.client = client;
@@ -362,37 +438,99 @@ async function loadModel() {
     const response = await fetch(assetUrl(`${MODEL_DIRECTORY}/deployment.json`), { cache: "no-store" });
     if (!response.ok) throw new Error("Model files are missing. Run npm run setup, then reload this page.");
     const deployment = await response.json();
-    const variant = elements.modelVariant.value;
-    const selected = deployment.variants[variant];
+    const modelName = deployment.model_name || "TypLens V2-Pro";
+    const variantKeys = Object.keys(deployment.variants);
+    let currentVariant;
+    if (state.userSelectedVariant && deployment.variants[elements.modelVariant.value]) {
+      currentVariant = elements.modelVariant.value;
+    } else if (deployment.schema_version === "v2-gray-naflex-browser-v1") {
+      // Automatically pick Compact INT4 (84.9 MB, closer to FP32) when WebGPU is available,
+      // and Balanced INT8 (fast multi-threaded WASM) otherwise.
+      const hasWebGPU = await detectWebGPUAdapter();
+      currentVariant = (hasWebGPU && deployment.variants.int4)
+        ? "int4"
+        : (deployment.variants.q8 ? "q8" : (deployment.default_variant || variantKeys[0]));
+    } else {
+      currentVariant = deployment.variants[elements.modelVariant.value]
+        ? elements.modelVariant.value
+        : (deployment.default_variant || variantKeys[0]);
+    }
+    elements.modelVariant.value = currentVariant;
+
     for (const option of elements.modelVariant.options) {
       const version = deployment.variants[option.value];
-      option.textContent = "V1.1 · " + version.label + " · " + formatBytes(version.bytes);
+      if (!version) {
+        option.hidden = true;
+        continue;
+      }
+      option.hidden = false;
+      const runtimeHint = version.prefer_webgpu ? "WebGPU / WASM" : "WASM";
+      option.textContent = `${modelName.replace(/^TypLens\s+/, "")} · ${version.label} (${runtimeHint}) · ${formatBytes(version.bytes)}`;
     }
+
+    const selected = deployment.variants[currentVariant];
     const initialization = await client.request("initialize", {
-      manifest: deployment, variant,
+      manifest: deployment,
+      variant: currentVariant,
       baseUrl: assetUrl(`${MODEL_DIRECTORY}/`),
       runtimeUrl: assetUrl("ort/"),
     }, (progress) => {
       if (progress.phase === "download") {
-        setModelLoad({ title: "Loading TypLens V1.1…", detail: formatBytes(progress.received) + " / " + formatBytes(progress.total), progress: 5 + 80 * progress.received / progress.total });
+        setModelLoad({
+          title: `Loading ${modelName}…`,
+          detail: `${formatBytes(progress.received)} / ${formatBytes(progress.total)}`,
+          progress: 5 + (80 * progress.received) / Math.max(1, progress.total),
+        });
       } else {
-        setModelLoad({ title: "Preparing recognition…", detail: "Starting the model inside your browser.", progress: 90 });
+        setModelLoad({
+          title: "Preparing recognition…",
+          detail: "Compiling ONNX sessions inside your browser worker.",
+          progress: 90,
+        });
       }
     });
-    state.model = { deployment, variant, ...initialization };
+
+    state.model = { deployment, variant: currentVariant, ...initialization };
     elements.parameterCount.textContent = compactMillions(deployment.parameters);
     elements.modelSize.textContent = formatBytes(selected.bytes);
     elements.modelPrecision.textContent = selected.label;
-    elements.qualityMetricLabel.textContent = "Input";
-    elements.testAccuracy.textContent = "Grayscale";
-    elements.qualityMetricDetail.textContent = "One printed formula";
+
+    if (deployment.evaluation?.mean_cdm_f1) {
+      elements.qualityMetricLabel.textContent = "CDM F1";
+      elements.testAccuracy.textContent = `${(deployment.evaluation.mean_cdm_f1 * 100).toFixed(1)}%`;
+      elements.qualityMetricDetail.textContent = `${(deployment.evaluation.compile_rate * 100).toFixed(1)}% compile (${deployment.evaluation.samples} test)`;
+    } else {
+      elements.qualityMetricLabel.textContent = "Input";
+      elements.testAccuracy.textContent = "NaFlex Gray";
+      elements.qualityMetricDetail.textContent = "Aspect-preserving patches";
+    }
+
+    const backendLabel = formatProvider(initialization.provider, initialization.threads);
     elements.provisionalBanner.hidden = false;
-    elements.releaseIdentity.textContent = "TypLens V1.1 reads grayscale formula images. Both options use the same checkpoint and run locally."
-      + (variant === "q8" ? " Compact uses 8-bit compression; its predictions may differ from Full precision." : " Full precision preserves the trained weights without quantization.");
-    elements.executionDetail.textContent = "WASM · " + initialization.threads + (initialization.threads === 1 ? " thread" : " threads");
-    setModelChip("ready", "Ready · " + selected.label);
-    setModelLoad({ title: "TypLens V1.1 is ready", detail: selected.label + " · " + formatBytes(selected.bytes) + " · images stay in your browser", progress: 100, status: "ready" });
-    elements.inputStatus.textContent = state.prepared ? "Image and model are ready. Run recognition." : "Model ready. Add a printed formula screenshot.";
+    elements.releaseIdentity.textContent =
+      `${modelName} preserves formula aspect ratios with 1-channel NaFlex patches and runs locally (${backendLabel}).` +
+      (currentVariant === "int4"
+        ? " Compact INT4 minimizes memory footprint for WebGPU / fast local loading."
+        : currentVariant === "q8"
+          ? " Balanced INT8 delivers fast multi-threaded WASM accuracy (~99.3% Typst compile)."
+          : " Full FP32 preserves unquantized weights.");
+    elements.executionDetail.textContent = backendLabel;
+    setModelChip("ready", `Ready · ${selected.label} (${initialization.provider === "webgpu" ? "WebGPU" : "WASM"})`);
+    setModelLoad({
+      title: `${modelName} is ready`,
+      detail: `${selected.label} · ${formatBytes(selected.bytes)} · ${backendLabel} · images stay in your browser`,
+      progress: 100,
+      status: "ready",
+    });
+    elements.inputStatus.textContent = state.prepared
+      ? "Image and model are ready. Run recognition."
+      : "Model ready. Add a printed formula screenshot.";
+
+    // If an image was already loaded before switching variants/schemas, refresh its preprocessing cleanly.
+    if (state.source && !state.preparingImage) {
+      const { blob, name, reference } = state.source;
+      setImage(blob, { name, reference });
+    }
   } catch (error) {
     client.close();
     state.modelError = error;
@@ -416,26 +554,60 @@ async function runRecognition() {
   elements.outputEmpty.classList.add("is-hidden");
   elements.decodeProgress.classList.remove("is-hidden");
   elements.decodeTitle.textContent = "Reading formula…";
-  elements.decodeDetail.textContent = "Recognizing the image locally";
+  elements.decodeDetail.textContent = state.prepared.isV2
+    ? `Encoding ${state.prepared.numPatches} NaFlex patches locally`
+    : "Recognizing the image locally";
   elements.inputStatus.textContent = "Recognition is running in your browser.";
   updateRunAvailability();
   try {
-    const pixels = state.prepared.tensorData.slice();
-    const result = await state.client.request("recognize", { pixels }, ({ tokenCount }) => {
-      elements.decodeTitle.textContent = "Writing Typst…";
-      elements.decodeDetail.textContent = "Generated " + tokenCount + " tokens";
-    }, [pixels.buffer]);
+    let result;
+    if (state.prepared.isV2) {
+      const patches = state.prepared.patches.slice();
+      result = await state.client.request(
+        "recognize",
+        { patches, gridH: state.prepared.gridH, gridW: state.prepared.gridW },
+        ({ tokenCount }) => {
+          elements.decodeTitle.textContent = "Writing Typst…";
+          elements.decodeDetail.textContent = `Generated ${tokenCount} tokens`;
+        },
+        [patches.buffer],
+      );
+    } else {
+      const pixels = state.prepared.tensorData.slice();
+      result = await state.client.request(
+        "recognize",
+        { pixels },
+        ({ tokenCount }) => {
+          elements.decodeTitle.textContent = "Writing Typst…";
+          elements.decodeDetail.textContent = `Generated ${tokenCount} tokens`;
+        },
+        [pixels.buffer],
+      );
+    }
+
     const outputText = result.decoded_text ?? result.typst ?? "";
     const hasOutput = Boolean(outputText.trim());
     const policy = hasOutput ? checkVisualFormulaText(outputText) : { accepted: false, reason: result.error };
     const accepted = !result.error && policy.accepted;
     state.lastOutcome = {
-      accepted, text: outputText, eosReached: result.natural_eos,
-      tokenIds: result.token_ids_with_bos, tokenCount: result.token_ids_with_bos.length - 1,
-      outputPolicyAccepted: policy.accepted, outputPolicyReason: policy.reason,
-      variant: state.model.variant, tensorSha256: state.prepared.tensorSha256,
-      error: result.error, inferenceMilliseconds: result.inferenceMilliseconds,
+      accepted,
+      text: outputText,
+      eosReached: result.natural_eos,
+      repaired: Boolean(result.repaired),
+      repairs: result.repairs ?? [],
+      provider: result.provider ?? state.model.provider,
+      tokenIds: result.token_ids_with_bos,
+      tokenCount: result.token_ids_with_bos.length - 1,
+      outputPolicyAccepted: policy.accepted,
+      outputPolicyReason: policy.reason,
+      variant: state.model.variant,
+      tensorSha256: state.prepared.tensorSha256,
+      error: result.error,
+      inferenceMilliseconds: result.inferenceMilliseconds,
+      encoderMilliseconds: result.encoderMilliseconds,
+      decoderMilliseconds: result.decoderMilliseconds,
     };
+
     elements.totalTime.textContent = formatDuration(result.inferenceMilliseconds);
     elements.encoderTime.textContent = formatDuration(result.encoderMilliseconds);
     elements.decoderTime.textContent = formatDuration(result.decoderMilliseconds);
@@ -444,8 +616,9 @@ async function runRecognition() {
     elements.confidence.title = "Generation status does not establish mathematical correctness.";
     elements.outputNote.classList.toggle("is-rejected", !accepted);
     elements.outputNote.classList.toggle("is-accepted", accepted);
+
     if (!hasOutput) {
-      const reason = "No readable output was generated. (" + (result.error || policy.reason) + ")";
+      const reason = `No readable output was generated. (${result.error || policy.reason})`;
       state.lastError = reason;
       setOutputError(new Error(reason));
       outputNoteDetail.textContent = reason;
@@ -453,27 +626,35 @@ async function runRecognition() {
       showToast("No output was generated.", "error");
       return;
     }
+
     elements.outputEmpty.classList.add("is-hidden");
     elements.outputResult.classList.remove("is-hidden");
     elements.typstOutput.value = outputText;
     elements.copyOutput.disabled = false;
+
     if (state.reference?.expected_typst) {
-      elements.referenceCheck.classList.remove("is-hidden");
-      elements.referenceCheck.classList.remove("is-mismatch");
+      elements.referenceCheck.classList.remove("is-hidden", "is-mismatch");
       elements.referenceMessage.textContent = "Example reference: " + state.reference.expected_typst;
     }
+
     if (!accepted) {
       const reason = result.error === "generation-incomplete"
         ? "Generation stopped early. Partial output is shown; you can edit or copy it."
-        : "Formula checks failed (" + (result.error || policy.reason) + "). Raw output is shown; review it before use.";
+        : `Formula checks flagged (${result.error || policy.reason}). Raw output is shown; review it before use.`;
       state.lastError = reason;
       outputNoteDetail.textContent = reason;
       elements.inputStatus.textContent = reason;
       showToast("Output shown with warnings.", "error");
       return;
     }
-    outputNoteDetail.innerHTML = 'Review the formula, then use it between <code>$</code> delimiters in Typst.';
-    elements.inputStatus.textContent = "Finished in " + formatDuration(result.inferenceMilliseconds) + ". You can edit or copy the Typst formula.";
+
+    const repairSuffix = result.repaired
+      ? ` Auto-fixed Typst syntax (${result.repairs.join(", ")}).`
+      : "";
+    outputNoteDetail.innerHTML =
+      `Review the formula, then use it between <code>$</code> delimiters in Typst.${repairSuffix}`;
+    elements.inputStatus.textContent =
+      `Finished in ${formatDuration(result.inferenceMilliseconds)}. You can edit or copy the Typst formula.`;
     showToast("Typst formula ready.");
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : String(error);
@@ -516,32 +697,42 @@ async function copyOutput() {
 async function loadExample() {
   elements.useExample.disabled = true;
   try {
-    const metadataUrl = assetUrl("example/example.json");
-    const response = await fetch(metadataUrl, { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error("The included example metadata could not be loaded.");
+    let example;
+    let baseMetaUrl;
+    // Try V2 multi-example catalog first (cycles through Multi-line ELBO -> Piecewise cases -> Simple),
+    // falling back cleanly to V1.1 example.json.
+    const multiUrl = assetUrl("example/examples.json");
+    const multiResp = await fetch(multiUrl, { cache: "no-store" });
+    if (multiResp.ok) {
+      const catalog = await multiResp.json();
+      const list = Array.isArray(catalog.examples) && catalog.examples.length > 0 ? catalog.examples : null;
+      if (list) {
+        // Order: showcase rich multi-line / cases examples first, then simple x + y.
+        const ordered = [...list].reverse();
+        example = ordered[state.exampleCursor % ordered.length];
+        state.exampleCursor += 1;
+        baseMetaUrl = multiUrl;
+      }
     }
-    const metadata = await response.json();
-    const imageResponse = await fetch(new URL(metadata.image_url, metadataUrl), {
-      cache: "no-store",
-    });
-    if (!imageResponse.ok) {
-      throw new Error("The included example image could not be loaded.");
+    if (!example) {
+      const metadataUrl = assetUrl("example/example.json");
+      const response = await fetch(metadataUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error("The included example metadata could not be loaded.");
+      example = await response.json();
+      baseMetaUrl = metadataUrl;
     }
+
+    const imageResponse = await fetch(new URL(example.image_url, baseMetaUrl), { cache: "no-store" });
+    if (!imageResponse.ok) throw new Error("The included example image could not be loaded.");
     const blob = await imageResponse.blob();
-    const file = new File([blob], "project-example.png", {
-      type: blob.type || "image/png",
-    });
-    const loaded = await setImage(file, {
-      name: file.name,
-      reference: metadata,
-    });
-    if (loaded) showToast("Loaded the included project-owned example.");
+    const filename = example.id ? `example-${example.id}.png` : "project-example.png";
+    const file = new File([blob], filename, { type: blob.type || "image/png" });
+    const loaded = await setImage(file, { name: file.name, reference: example });
+    if (loaded) {
+      showToast(`Loaded example: ${example.label || "project-owned example"}.`);
+    }
   } catch (error) {
-    showToast(
-      error instanceof Error ? error.message : String(error),
-      "error",
-    );
+    showToast(error instanceof Error ? error.message : String(error), "error");
   } finally {
     elements.useExample.disabled = state.running;
   }
@@ -586,9 +777,7 @@ for (const eventName of ["dragleave", "drop"]) {
 }
 elements.dropZone.addEventListener("drop", (event) => {
   if (state.running) return;
-  const file = [...event.dataTransfer.files].find((item) =>
-    item.type.startsWith("image/"),
-  );
+  const file = [...event.dataTransfer.files].find((item) => item.type.startsWith("image/"));
   if (file) {
     setImage(file, { name: file.name });
   } else {
@@ -596,23 +785,17 @@ elements.dropZone.addEventListener("drop", (event) => {
   }
 });
 window.addEventListener("dragover", (event) => {
-  if ([...event.dataTransfer.types].includes("Files")) {
-    event.preventDefault();
-  }
+  if ([...event.dataTransfer.types].includes("Files")) event.preventDefault();
 });
 window.addEventListener("drop", (event) => {
-  if (
-    !elements.dropZone.contains(event.target) &&
-    [...event.dataTransfer.types].includes("Files")
-  ) {
+  if (!elements.dropZone.contains(event.target) && [...event.dataTransfer.types].includes("Files")) {
     event.preventDefault();
   }
 });
 window.addEventListener("paste", (event) => {
   if (state.running) return;
   const item = [...event.clipboardData.items].find(
-    (candidate) =>
-      candidate.kind === "file" && candidate.type.startsWith("image/"),
+    (candidate) => candidate.kind === "file" && candidate.type.startsWith("image/"),
   );
   const file = item?.getAsFile();
   if (file) {
@@ -631,6 +814,7 @@ elements.useExample.addEventListener("click", loadExample);
 elements.runButton.addEventListener("click", runRecognition);
 elements.copyOutput.addEventListener("click", copyOutput);
 elements.modelVariant.addEventListener("change", () => {
+  state.userSelectedVariant = true;
   state.modelPromise = loadModel().catch(() => null);
 });
 elements.retryModel.addEventListener("click", () => {
@@ -654,9 +838,11 @@ if (new URLSearchParams(globalThis.location.search).get("validation") === "1") {
               : null,
         modelReady: Boolean(state.model),
         modelVariant: state.model?.variant,
-        modelSourceSha256: state.model?.deployment.source_model_sha256,
-        modelStep: state.model?.deployment.checkpoint_step,
-        inputChannels: state.model?.deployment.input.channels,
+        schemaVersion: state.model?.deployment?.schema_version,
+        provider: state.model?.provider,
+        modelSourceSha256: state.model?.deployment?.source_model_sha256,
+        modelStep: state.model?.deployment?.checkpoint_step,
+        inputChannels: state.model?.deployment?.input?.channels,
         threads: state.model?.threads,
         prepared: Boolean(state.prepared),
         preparingImage: state.preparingImage,

@@ -1,110 +1,123 @@
-# TypLens V1.1
+# TypLens V2-Pro
 
-TypLens V1.1 converts an image of a printed mathematical formula directly into
-Typst math source. Its 29.2-million-parameter model can run locally in a browser
-using the supplied full-precision or compact ONNX graphs.
+TypLens V2-Pro converts an image of a printed mathematical formula — including
+wide single-line equations, matrices, piecewise `cases(...)` definitions, and
+multi-line `& =` derivations — directly into clean, idiomatic **Typst** math
+source. Its **121.5M-parameter** model runs completely locally in a browser
+using **84.9 MB INT4 (WebGPU)** or **130.7 MB INT8 (WASM)** ONNX graphs. No
+LaTeX intermediate step, API key, upload, or server-side inference is required.
 
-Repository name: **TypLens**. Model version: **V1.1**. Release tag: **TypLens-V1.1**.
+Repository name: **TypLens**. Model version: **V2-Pro (`v2.0`)**. Release tag: **TypLens-V2**.
 
 [Hugging Face model repository](https://huggingface.co/dbcccc/TypLens) · [GitHub repository](https://github.com/dbccccccc/TypLens)
 
-## Run the V1.1 browser example
+## Run the V2-Pro browser example
 
-The inference-only [browser example](browser/README.md) includes the matching
-grayscale preprocessing, both model variants and editable Typst output. It does
-not include training code or training data.
+The inference-only [browser example](browser/README.md) includes exact
+`v2-gray-naflex-1024` preprocessing, 2D antialiased bilinear position embedding
+interpolation, KV-cached ONNX inference (WebGPU INT4 + multi-threaded WASM INT8),
+conservative Typst syntax checks, and editable output. It contains no training
+code or training data.
 
-**Ready-to-run download:** [typlens-v1.1-browser.zip](https://github.com/dbccccccc/TypLens/releases/download/TypLens-V1.1/typlens-v1.1-browser.zip).
-Extract it, install Node.js 22.13 or newer, run `node serve.mjs` in the extracted
-folder, and open http://127.0.0.1:4173/. Models and runtime are included; no npm
-installation or Hugging Face login is needed for that ZIP.
+**Ready-to-run download:** [typlens-v2-browser.zip](https://github.com/dbccccccc/TypLens/releases/download/TypLens-V2/typlens-v2-browser.zip).
+Extract it, install **Node.js 22.13 or newer**, run `node serve.mjs` in the
+extracted folder, and open **http://127.0.0.1:4173/**. Both default variants
+(`int4` + `q8`) and ONNX Runtime Web 1.22.0 are bundled; no npm install or
+download is needed.
 
-**From source:** clone this repository, enter `browser`, run `npm ci`, then
-`npm start`. First start downloads the pinned public V1.1 weights and prepares
-the runtime. Later starts reuse verified local files. Images stay in your browser.
+**From source:**
 
-## What changed from V1
+```sh
+git clone https://github.com/dbccccccc/TypLens.git
+cd TypLens/browser
+npm ci
+npm start
+```
 
-- A newly trained **single-channel grayscale** model replaces V1's RGB encoder
-  input. Training ran for eight epochs (33,544 updates) on the original 268,346
-  training pairs, starting from the upstream-derived native-vocabulary
-  initializer rather than continuing the released V1 checkpoint.
-- Training and inference use the same luminance conversion, background polarity
-  normalization, content bounding box, 2% margin and 384×384 bicubic resize.
-- Full FP32 and compact dynamic INT8 ONNX exports come from the final checkpoint.
-  The vocabulary and native Typst output format remain unchanged.
+Browsers with WebGPU automatically select **Compact INT4 (`84.9 MB`, WebGPU)**
+on first load; browsers without WebGPU automatically select **Balanced INT8
+(`130.7 MB`, 4-thread WASM)**. Images never leave your browser tab.
 
-**Integration change:** V1.1 requires [1, 1, 384, 384] tensors and the custom
-preprocessing described in [INFERENCE.md](INFERENCE.md). Replace the preprocessing
-and both model graphs together. V1's RGB input pipeline is incompatible.
+## What changed from V1.1
+
+TypLens V2-Pro is a ground-up architectural, data, and runtime upgrade:
+
+- **Aspect-preserving NaFlex vision backbone (`google/siglip2-base-patch16-naflex`)**:
+  Replaces V1.1's fixed `384×384` square DeiT/TrOCR encoder (which squashed wide
+  formulas) with a 12-layer SigLIP 2 NaFlex encoder folded mathematically from
+  RGB into a single grayscale channel (`max_err = 5.1e-7`). Formulas keep their
+  natural aspect ratio across dynamic `16×16` patch grids (up to 1,024 patches,
+  up to 2,048 px per side).
+- **From-scratch 8-layer modern Typst decoder**:
+  512-dim decoder with **RoPE**, **GQA (8Q / 4KV)**, **SwiGLU**, and
+  **RMSNorm** (halving KV-cache footprint relative to standard MHA), paired with
+  a **4,096 math-aware byte-level BPE vocabulary** that cuts token count nearly
+  in half compared to V1.1's 1,199-token vocab.
+- **974k clean, compiler-verified native Typst training corpus**:
+  Built from `OleehyO/latex-formulas` (ArXiv printed), `linxy/LaTeX_OCR`
+  (printed split only), and 260k balanced native Typst multi-line / calculus /
+  accent / matrix synthetic formulas. Every label was canonicalized with
+  `v2-typst-canonical-v2` (eliminating MiTeX `mat(delim: #none, zws, ...)` and
+  escaped `\(` artifacts) and verified to compile cleanly with Typst 0.15.
+- **WebGPU-safe 2-graph KV-cache ONNX + 4-bit `MatMulNBits`**:
+  Hierarchical 4+4 KV-cache stacking keeps every `Concat` node within the
+  universal 8-storage-buffer WebGPU minimum, enabling **84.9 MB INT4**
+  browser GPU inference alongside **130.7 MB INT8** multi-threaded WASM.
+
+**Migration from V1.1:** V2-Pro uses dynamic NaFlex patches (`[1, N, 256]` +
+`pos_embeddings [1, N, 768]`) and a 4,096-token vocabulary. Replace
+preprocessing, tokenizer bytes, position grid, and both ONNX graphs together.
+See [INFERENCE.md](INFERENCE.md) for the complete specification.
 
 ## Files and sizes
 
-| Format | Files in the Hugging Face pack | Weight bytes | Download size, decimal MB |
-|---|---|---:|---:|
-| Native FP32 | model.safetensors | 116,870,000 | 116.9 |
-| Browser FP32 | onnx/fp32/encoder.onnx + decoder.onnx | 117,177,351 | 117.2 |
-| Browser compact | onnx/int8/encoder.onnx + decoder.onnx | 33,120,766 | 33.1 |
+| Format | Files | Weight bytes | Size (decimal MB) | Recommended runtime |
+| --- | --- | ---: | ---: | --- |
+| Native FP32 | `model.safetensors` | 486,093,544 | 486.1 | PyTorch / research |
+| Browser Compact INT4 | `onnx/int4/encoder.onnx` + `decoder.onnx` | 84,940,876 | **84.9** | **Browser WebGPU** *(auto-default with WebGPU)* |
+| Browser Balanced INT8 | `onnx/int8/encoder.onnx` + `decoder.onnx` | 130,656,170 | **130.7** | **Browser WASM (4 threads)** / Desktop CPU |
+| Browser Full FP32 | `onnx/fp32/encoder.onnx` + `decoder.onnx` | 486,807,706 | 486.8 | Unquantized reference |
+| Shared metadata | `token-bytes.json` + `encoder_pos_grid.f32` | 898,900 | 0.9 | Required by all variants |
 
-The compact ONNX weights are 71.7% smaller than the FP32 ONNX weights. These
-numbers exclude tokenizer metadata and the application's runtime. Compact means
-dynamic INT8 linear weights; some operations and the caches remain FP32.
-Hugging Face provides both ONNX variants; the GitHub browser ZIP bundles both.
+See [release-manifest.json](release-manifest.json) for exact SHA-256 digests.
 
-The model archives contain weights, tokenizer/configuration, documentation and
-license notices. The separate browser example adds inference source; its ready-to-run
-ZIP includes ONNX Runtime Web. Neither distribution contains training code, optimizer
-state or training images. See [release-manifest.json](release-manifest.json)
-for file hashes and [INFERENCE.md](INFERENCE.md) for integration.
+## Benchmark summary
 
-## Recorded evaluation
+### 1. Independent zero-leakage test set (`frozen_test_phase2`, 450 formulas, 8 suites)
 
-The final server FP32 checkpoint was reviewed on **135 reused IBEM development
-images** with greedy generation and a maximum of 1,023 new tokens:
+Evaluated with greedy decoding, strict Typst 0.15 compilation, and rendered visual CDM F1:
 
-| Measure | Result |
-|---|---:|
-| Natural end of generation | 135/135 |
-| Typst compilation | 135/135 |
-| Content accepted by source-image review | 127/135 (94.1%) |
-| Exact match to one reference source string | 76/135 (56.3%) |
-| Accepted despite a different reference source string | 51 |
+| Metric | V2-Pro (`best-model`, FP32) |
+| --- | ---: |
+| First-try Typst compile rate | **99.33%** (447 / 450) |
+| Mean visual **CDM F1** | **0.9699** |
+| Visual exact match (`cdm_exact`) | **82.22%** (pixel-exact `77.78%`) |
+| Token accuracy | **99.11%** |
+| Long formulas (`257–512` tokens, n=31) | **100.0%** compile · **0.9986** CDM F1 |
+| Ultra-long formulas (`513+` tokens, n=12) | **100.0%** compile · **0.9840** CDM F1 |
 
-Equivalent Typst spellings and nonessential spacing differences were accepted;
-visible symbols, indices, accents and matrix structure still had to match.
-The reviewer was an AI assistant, without an independent second annotator.
-38 cases were reviewed anew; 97 judgments were inherited only when both the
-source image hash and complete prediction matched the earlier source review.
-This reused development set also informed checkpoint selection, so **94.1% is
-not an independent test accuracy**. It is a server FP32 result, not a measured
-compact-model accuracy. No controlled V1 versus V1.1 accuracy comparison is claimed.
+### 2. Unseen out-of-distribution head-to-head: V1.1 vs V2-Pro (12 fresh L1–L5 screenshots)
 
-Both ONNX variants completed three real desktop Edge/WASM smoke-test images
-each. Input tensors matched the training preprocessing and generated tokens
-matched their CPU ONNX references; on these three images both variants also
-matched server FP32 outputs. One image retained a known accent error. These
-checks establish basic execution/parity, not full accuracy or absence of
-quantization loss. See [evaluation-summary.json](evaluation-summary.json).
+Includes Microsoft Word Cambria Math font, dark-mode screenshots, JPEG-compressed
+warm PDF crops, 1329 px wide equations, 3-line Navier-Stokes PDEs, and a 4-line
+SGD convergence proof (none in training or test sets):
 
-## Intended use and limitations
+| Model | Size | Compile | Visual Exact | Mean CDM F1 | Mean Soft IoU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TypLens V1.1 INT8 | 33.1 MB | 12/12 | 2/12 | 0.6258 | 0.3513 |
+| TypLens V1.1 FP32 | 117.2 MB | 12/12 | 2/12 | 0.6437 | 0.3691 |
+| TypLens V2-Pro INT8 (`q8`) | 130.7 MB | 11/12 | 4/12 | 0.7976 | 0.5020 |
+| **TypLens V2-Pro INT4 (`int4`)** | **84.9 MB** | **12/12** | **5/12** | **0.8367** | **0.5590** |
+| **TypLens V2-Pro FP32** | 486.8 MB | **12/12** | **5/12** | **0.8427** | **0.5990** |
 
-Use one printed formula crop from a PDF, paper or screenshot per request.
-This model does not convert full documents. Handwriting, mobile inference and
-WebGPU performance have not been evaluated for this release. Small accents,
-similar symbols, missing indices and complex block matrices remain failure cases.
-Inspect the generated formula before use. Applications can show partial or
-validation-failed output with a warning so that it remains editable.
+See [MODEL_CARD.md](MODEL_CARD.md) and [evaluation-summary.json](evaluation-summary.json)
+for full per-suite metrics, browser Chromium timings, and known limitations.
 
-## Provenance and license
+## License and provenance
 
-The model derives from [Pix2Text-MFR-1.5](https://huggingface.co/breezedeus/pix2text-mfr-1.5)
-(pinned revision `1cef9f0bdcd6a4c63df7de1311fb0894593340cc`), with a native Typst
-vocabulary and a one-channel image projection. It has 29,206,656 parameters and
-uses 1,199 tokens. Source checkpoint SHA-256:
-`d42cfd2da242a11ecdb1fe8727ee01e6896a116cd46f74357c4fdce90eebe788`.
-
-The release retains **MIT** for project contributions, with the Pix2Text and
-Microsoft MIT notices. Training data came from UniMER and IBEM. Dataset attribution
-and component-level provenance limits are retained in [NOTICE.md](NOTICE.md).
-The model license does not relicense those datasets. Keep [LICENSE](LICENSE),
-NOTICE.md and licenses/ when redistributing the weights.
+- Project-authored decoder architecture, browser inference code, preprocessing,
+  and example images: **MIT License** ([LICENSE](LICENSE)).
+- Upstream vision encoder initialization: **Google `siglip2-base-patch16-naflex`**
+  under **Apache License 2.0** ([licenses/SIGLIP2-APACHE-2.0.txt](licenses/SIGLIP2-APACHE-2.0.txt)).
+- Full upstream and training-data attribution (datasets are not redistributed):
+  see [NOTICE.md](NOTICE.md).

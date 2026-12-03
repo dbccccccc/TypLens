@@ -5,3 +5,4 @@
 browser/node_modules/
 browser/public/ort/
 *.download
+training/

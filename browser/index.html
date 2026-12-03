@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Run an experimental image-to-Typst formula recognizer locally in your browser."
+      content="Run TypLens V2-Pro image-to-Typst formula recognition locally in your browser with NaFlex variable-aspect vision and KV-cached ONNX inference."
     />
     <meta name="theme-color" content="#f4f1e9" />
-    <title>TypLens V1.1 · Image to Typst</title>
+    <title>TypLens V2-Pro · Image to Typst</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -23,7 +23,7 @@
         </span>
         <span class="brand-copy">
           <strong>TypLens</strong>
-          <small>V1.1 · browser inference</small>
+          <small>V2-Pro · local browser inference</small>
         </span>
       </a>
 
@@ -49,22 +49,23 @@
         <div class="hero-copy">
           <p class="eyebrow">
             <span>LOCAL INFERENCE</span>
-            <span>TYPLENS V1.1</span>
+            <span>TYPLENS V2-PRO</span>
           </p>
           <h1 id="page-title">
             Formula images in.
             <em>Typst out.</em>
           </h1>
           <p class="hero-intro">
-            Drop a single rendered formula and run the current recognizer
-            completely inside this browser. No API, no upload, no server-side
-            inference.
+            Drop a printed formula — including wide equations, matrices,
+            piecewise cases, and multi-line derivations — and run TypLens V2-Pro
+            locally in this browser. No API, no upload, no server-side inference.
           </p>
           <label class="model-choice" for="model-variant">
             <span>Recognition model</span>
             <select id="model-variant">
-              <option value="fp32" selected>V1.1 · Full precision</option>
-              <option value="q8">V1.1 · Compact</option>
+              <option value="int4" selected>V2-Pro · Compact INT4 (WebGPU / WASM)</option>
+              <option value="q8">V2-Pro · Balanced INT8 (WASM)</option>
+              <option value="fp32">V2-Pro · Full FP32</option>
             </select>
           </label>
         </div>
@@ -78,12 +79,12 @@
           <div>
             <span>Graphs</span>
             <strong id="model-size">—</strong>
-            <small id="model-precision">Full precision</small>
+            <small id="model-precision">Balanced INT8</small>
           </div>
           <div>
-            <span id="quality-metric-label">Input</span>
+            <span id="quality-metric-label">Benchmark</span>
             <strong id="test-accuracy">—</strong>
-            <small id="quality-metric-detail">One printed formula</small>
+            <small id="quality-metric-detail">Frozen Typst-CDM F1</small>
           </div>
         </div>
       </section>
@@ -94,11 +95,11 @@
         role="status"
         hidden
       >
-        <span>EXPERIMENTAL</span>
+        <span>V2-PRO</span>
         <div>
-          <strong>TypLens V1.1 · review the generated formula</strong>
+          <strong>TypLens V2-Pro · NaFlex aspect-preserving Typst recognizer</strong>
           <p id="release-identity">
-            Recognition runs locally. Generated formulas may contain errors.
+            Recognition runs locally. Generated formulas may still contain occasional errors.
           </p>
         </div>
       </section>
@@ -172,7 +173,7 @@
             <input id="normalize-margins" type="checkbox" checked />
             <span>
               <strong>Normalize formula margins</strong>
-              <small>Remove surrounding blank space and add an even border. Turn off to compare the original crop.</small>
+              <small>Tightly crop surrounding blank space, preserve aspect ratio into NaFlex patches, and invert dark mode automatically.</small>
             </span>
           </label>
 
@@ -197,7 +198,7 @@
             <div class="processed-heading">
               <div>
                 <span>PREPROCESSED TENSOR</span>
-                <small>Image as seen by the model</small>
+                <small>Aspect-preserving grayscale canvas seen by the model</small>
               </div>
               <span id="image-file-meta">—</span>
             </div>
@@ -317,8 +318,8 @@
           <div>
             <h2>Your images stay in this tab.</h2>
             <p>
-              Image decoding, preprocessing, encoder inference, and cached
-              autoregressive decoding all run locally.
+              Image decoding, NaFlex grayscale patchification, SigLIP 2 vision
+              encoding, and KV-cached decoding all run locally.
             </p>
           </div>
         </div>
@@ -329,7 +330,7 @@
           </div>
           <div>
             <dt>Input</dt>
-            <dd>Printed formula screenshot</dd>
+            <dd>Printed single or multi-line formula</dd>
           </div>
           <div>
             <dt>Interface license</dt>
@@ -343,7 +344,7 @@
           <span class="loader-kicker">LOCAL MODEL</span>
           <strong id="model-load-title">Loading ONNX Runtime…</strong>
           <p id="model-load-detail">
-            Initializing the browser WASM execution provider.
+            Initializing the browser WebGPU / WASM execution provider.
           </p>
         </div>
         <div class="loader-track" aria-hidden="true">
@@ -356,7 +357,7 @@
     </main>
 
     <footer class="site-footer">
-      <span>TypLens V1.1 · browser inference example</span>
+      <span>TypLens V2-Pro · local browser inference</span>
       <span>Open source interface · images stay local</span>
     </footer>
 

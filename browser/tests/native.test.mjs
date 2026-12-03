@@ -30,21 +30,28 @@ test("unfinished or invalid native outputs cannot be delivered as Typst", () => 
   }
 });
 
-test("native formula checks accept math layout but reject executable code", () => {
+test("native formula checks accept math layout and set braces but reject executable code", () => {
   assert.equal(checkVisualFormulaText("mat(delim: #none, align: #center, x; y)").accepted, true);
+  assert.equal(checkVisualFormulaText('f(x) = cases(x^2 + 1 &"if" x >= 0, -sin(x) &"if" x < 0)').accepted, true);
+  assert.equal(checkVisualFormulaText("A = {w in M: M models rho(w, overline(a))}").accepted, true);
+  assert.equal(checkVisualFormulaText("bar(x) + arg(z) + tr(A) + quad (x + 1)").accepted, true);
   assert.equal(checkVisualFormulaText('#read("secret.txt")').accepted, false);
+  assert.equal(checkVisualFormulaText('#eval("1 + 1")').accepted, false);
   assert.equal(checkVisualFormulaText("sqrt( x + 1").accepted, false);
 });
 
-test("webpage binds both precisions to the completed single-channel checkpoint", () => {
+test("webpage deployment manifest binds V2-Pro variants cleanly to the single-channel NaFlex checkpoint", () => {
   const manifest = JSON.parse(readFileSync(new URL("../public/model/deployment.json", import.meta.url)));
-  assert.equal(manifest.default_variant, "fp32");
-  assert.equal(manifest.source_model_sha256, "d42cfd2da242a11ecdb1fe8727ee01e6896a116cd46f74357c4fdce90eebe788");
-  assert.equal(manifest.checkpoint_step, 33544);
+  assert.equal(manifest.schema_version, "v2-gray-naflex-browser-v1");
+  assert.equal(manifest.model_name, "TypLens V2-Pro");
+  assert.equal(manifest.vocabulary_size, 4096);
   assert.equal(manifest.input.channels, 1);
+  assert.equal(manifest.input.patch_size, 16);
+  assert.equal(manifest.input.max_patches, 1024);
   assert.equal(manifest.inference_conversion, "none");
-  assert.equal(manifest.release_qualified, false);
-  for (const variant of ["fp32", "q8"]) {
+  assert.ok(manifest.encoder_pos_grid.bytes === 16 * 16 * 768 * 4);
+  assert.ok(manifest.token_bytes.bytes > 50_000);
+  for (const variant of ["int4", "q8", "fp32"]) {
     const files = manifest.variants[variant].files;
     assert.equal(manifest.variants[variant].bytes, files["encoder.onnx"].bytes + files["decoder.onnx"].bytes);
   }

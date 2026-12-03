@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const includeOptional = process.argv.includes("--all");
 const source = JSON.parse(await readFile(path.join(root, "model-source.json"), "utf8"));
 
 async function matches(file, expected) {
@@ -21,9 +22,44 @@ async function matches(file, expected) {
   }
 }
 
-async function download(name, expected) {
+function localCandidatePaths(name) {
+  const candidates = [];
+  if (source.local_model_dir && name === "token-bytes.json") {
+    candidates.push(path.resolve(root, source.local_model_dir, "token-bytes.json"));
+  }
+  if (source.local_onnx_dir) {
+    const onnxBase = path.resolve(root, source.local_onnx_dir);
+    if (name === "encoder_pos_grid.f32") {
+      candidates.push(path.join(onnxBase, "fp32", "encoder_pos_grid.f32"));
+    } else if (name.startsWith("q8/")) {
+      candidates.push(path.join(onnxBase, "int8", name.slice(3)));
+    } else {
+      candidates.push(path.join(onnxBase, name));
+    }
+  }
+  return candidates;
+}
+
+async function prepareModelFile(name, expected) {
   const dest = path.join(root, "public/model", name);
-  if (await matches(dest, expected)) return;
+  if (await matches(dest, expected)) return true;
+
+  // Prefer verified local export artifacts when available (offline / dev workflow).
+  for (const candidate of localCandidatePaths(name)) {
+    if (await matches(candidate, expected)) {
+      await mkdir(path.dirname(dest), { recursive: true });
+      await copyFile(candidate, dest);
+      return true;
+    }
+  }
+
+  if (expected.optional && !includeOptional) return false;
+  if (!source.base_url) {
+    throw new Error(
+      `Missing local model file public/model/${name} (${(expected.bytes / 1e6).toFixed(1)} MB) and no remote base_url is configured. See README.md for manual/offline setup.`,
+    );
+  }
+
   await mkdir(path.dirname(dest), { recursive: true });
   const partial = dest + ".download";
   console.log(`Downloading ${name} (${(expected.bytes / 1e6).toFixed(1)} MB)…`);
@@ -35,6 +71,7 @@ async function download(name, expected) {
     await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
     if (!await matches(partial, expected)) throw new Error("File size or SHA-256 mismatch");
     await rename(partial, dest);
+    return true;
   } catch (error) {
     await rm(partial, { force: true });
     throw new Error(`Could not prepare ${name}: ${error.message}. Retry npm run setup. See README.md for manual/offline setup.`);
@@ -47,13 +84,15 @@ try {
     if (await matches(dest, expected)) continue;
     const installed = path.join(root, "node_modules/onnxruntime-web/dist", name);
     if (!await matches(installed, expected)) {
-      throw new Error("ONNX Runtime Web 1.22.0 is missing or differs from the pinned runtime. Run npm ci first.");
+      throw new Error(`ONNX Runtime Web ${source.runtime_version} is missing or differs from the pinned runtime. Run npm ci first.`);
     }
     await mkdir(path.dirname(dest), { recursive: true });
     await copyFile(installed, dest);
   }
-  for (const [name, expected] of Object.entries(source.files)) await download(name, expected);
-  console.log("TypLens V1.1 full and compact models are ready. Images are never uploaded.");
+  for (const [name, expected] of Object.entries(source.files)) {
+    await prepareModelFile(name, expected);
+  }
+  console.log(`${source.model} browser runtime and model files are ready. Images are never uploaded.`);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
