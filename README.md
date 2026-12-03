@@ -73,11 +73,11 @@ See [INFERENCE.md](INFERENCE.md) for the complete specification.
 
 | Format | Files | Weight bytes | Size (decimal MB) | Recommended runtime |
 | --- | --- | ---: | ---: | --- |
-| Native FP32 | `model.safetensors` | 486,093,544 | 486.1 | PyTorch / research |
+| Native FP32 | `model.safetensors` | 486,064,528 | 486.1 | PyTorch / research |
 | Browser Compact INT4 | `onnx/int4/encoder.onnx` + `decoder.onnx` | 84,940,876 | **84.9** | **Browser WebGPU** *(auto-default with WebGPU)* |
 | Browser Balanced INT8 | `onnx/int8/encoder.onnx` + `decoder.onnx` | 130,656,170 | **130.7** | **Browser WASM (4 threads)** / Desktop CPU |
 | Browser Full FP32 | `onnx/fp32/encoder.onnx` + `decoder.onnx` | 486,807,706 | 486.8 | Unquantized reference |
-| Shared metadata | `token-bytes.json` + `encoder_pos_grid.f32` | 898,900 | 0.9 | Required by all variants |
+| Shared metadata | `token-bytes.json` + `encoder_pos_grid.f32` | 846,115 | 0.85 | Required by all variants |
 
 See [release-manifest.json](release-manifest.json) for exact SHA-256 digests.
 

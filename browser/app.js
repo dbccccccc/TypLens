@@ -421,6 +421,18 @@ async function detectWebGPUAdapter() {
   }
 }
 
+async function hasLocalVariant(variantKey) {
+  try {
+    const resp = await fetch(assetUrl(`${MODEL_DIRECTORY}/${variantKey}/encoder.onnx`), {
+      method: "HEAD",
+      cache: "no-store",
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function loadModel() {
   state.client?.close();
   state.client = null;
@@ -440,18 +452,28 @@ async function loadModel() {
     const deployment = await response.json();
     const modelName = deployment.model_name || "TypLens V2-Pro";
     const variantKeys = Object.keys(deployment.variants);
+
+    // Hide optional variants (such as Full FP32) when their ONNX files are not installed locally.
+    const availableVariants = new Set();
+    await Promise.all(variantKeys.map(async (key) => {
+      const version = deployment.variants[key];
+      if (!version.optional || await hasLocalVariant(key)) {
+        availableVariants.add(key);
+      }
+    }));
+
     let currentVariant;
-    if (state.userSelectedVariant && deployment.variants[elements.modelVariant.value]) {
+    if (state.userSelectedVariant && availableVariants.has(elements.modelVariant.value)) {
       currentVariant = elements.modelVariant.value;
     } else if (deployment.schema_version === "v2-gray-naflex-browser-v1") {
       // Automatically pick Compact INT4 (84.9 MB, closer to FP32) when WebGPU is available,
       // and Balanced INT8 (fast multi-threaded WASM) otherwise.
       const hasWebGPU = await detectWebGPUAdapter();
-      currentVariant = (hasWebGPU && deployment.variants.int4)
+      currentVariant = (hasWebGPU && availableVariants.has("int4"))
         ? "int4"
-        : (deployment.variants.q8 ? "q8" : (deployment.default_variant || variantKeys[0]));
+        : (availableVariants.has("q8") ? "q8" : (deployment.default_variant || variantKeys[0]));
     } else {
-      currentVariant = deployment.variants[elements.modelVariant.value]
+      currentVariant = availableVariants.has(elements.modelVariant.value)
         ? elements.modelVariant.value
         : (deployment.default_variant || variantKeys[0]);
     }
@@ -459,11 +481,13 @@ async function loadModel() {
 
     for (const option of elements.modelVariant.options) {
       const version = deployment.variants[option.value];
-      if (!version) {
+      if (!version || !availableVariants.has(option.value)) {
         option.hidden = true;
+        option.disabled = true;
         continue;
       }
       option.hidden = false;
+      option.disabled = false;
       const runtimeHint = version.prefer_webgpu ? "WebGPU / WASM" : "WASM";
       option.textContent = `${modelName.replace(/^TypLens\s+/, "")} · ${version.label} (${runtimeHint}) · ${formatBytes(version.bytes)}`;
     }

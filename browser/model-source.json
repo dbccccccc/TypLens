@@ -2,8 +2,8 @@
   "model": "TypLens V2-Pro",
   "schema_version": "v2-gray-naflex-browser-v1",
   "repository": "dbcccc/TypLens",
-  "revision": "622a92b484fdf5e9794eb612fd1c96f4a68b26a4",
-  "base_url": "https://huggingface.co/dbcccc/TypLens/resolve/622a92b484fdf5e9794eb612fd1c96f4a68b26a4/",
+  "revision": "f7b91ae0c3ea2a0d6ddfae08ae08209011ef6662",
+  "base_url": "https://huggingface.co/dbcccc/TypLens/resolve/f7b91ae0c3ea2a0d6ddfae08ae08209011ef6662/",
   "source_model_sha256": "face81193461a777371eb7c942aee7e04ebc68ff0e2d0b0a0a03c04a9d6a7f6a",
   "files": {
     "token-bytes.json": {

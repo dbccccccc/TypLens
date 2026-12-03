@@ -148,7 +148,7 @@ export async function createV2Recognizer(
   const bosId = config.bos_token_id ?? 1;
   const eosId = config.eos_token_id ?? 2;
   const patchArea = (config.patch_size ?? 16) ** 2;
-  const maxOutputTokens = Math.min(config.max_output_tokens ?? 1024, (config.max_position_embeddings ?? 1536) - 1);
+  const maxOutputTokens = Math.min(config.max_output_tokens ?? 1024, (config.max_position_embeddings ?? 2048) - 1);
 
   if (pieces.length !== vocabSize) {
     throw new Error(`Model vocabulary mismatch (expected ${vocabSize}, got ${pieces.length}).`);
