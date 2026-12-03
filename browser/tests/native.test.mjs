@@ -35,8 +35,13 @@ test("native formula checks accept math layout and set braces but reject executa
   assert.equal(checkVisualFormulaText('f(x) = cases(x^2 + 1 &"if" x >= 0, -sin(x) &"if" x < 0)').accepted, true);
   assert.equal(checkVisualFormulaText("A = {w in M: M models rho(w, overline(a))}").accepted, true);
   assert.equal(checkVisualFormulaText("bar(x) + arg(z) + tr(A) + quad (x + 1)").accepted, true);
+  assert.equal(checkVisualFormulaText("x-sin(y) + 2sin(x) + x_max(a) + x_0(t)").accepted, true);
   assert.equal(checkVisualFormulaText('#read("secret.txt")').accepted, false);
   assert.equal(checkVisualFormulaText('#eval("1 + 1")').accepted, false);
+  assert.equal(checkVisualFormulaText('x_eval("1 + 1")').reason, "unapproved-call:eval");
+  assert.equal(checkVisualFormulaText('2eval("1 + 1")').reason, "unapproved-call:eval");
+  assert.equal(checkVisualFormulaText('2.eval("1 + 1")').reason, "unapproved-call:eval");
+  assert.equal(checkVisualFormulaText("calc.pow(2, 3)").reason, "unapproved-call:calc.pow");
   assert.equal(checkVisualFormulaText("sqrt( x + 1").accepted, false);
 });
 

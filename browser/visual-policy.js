@@ -55,7 +55,10 @@ export function checkVisualFormulaText(text) {
   if (stack.length) return reject("unbalanced-delimiters");
   // In Typst math, function calls require NO whitespace between identifier and `(` (`foo(x)`).
   // `quad (x)` or `times (1 - x)` is a symbol followed by a parenthesized math group.
-  for (const m of skeleton.matchAll(/(?<![A-Za-z0-9_.])([A-Za-z][A-Za-z0-9.-]*)\(/g)) {
+  // Calls also trigger right after `_`, digits, or `.` (`x_eval(...)`, `2eval(...)`, `2.eval(...)`),
+  // while `-` is subtraction (`x-sin(y)` calls `sin`, not `x-sin`), so match from any non-letter
+  // and stop at `-`.
+  for (const m of skeleton.matchAll(/(?<![A-Za-z])([A-Za-z][A-Za-z0-9.]*)\(/g)) {
     if (m[1].length > 1 && !VISUAL_CALLS.has(m[1])) {
       return reject("unapproved-call:" + m[1]);
     }
